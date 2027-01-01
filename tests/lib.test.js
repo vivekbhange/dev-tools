@@ -59,6 +59,10 @@ test('JSON ⇄ CSV: nested objects flatten, types are inferred', () => {
   assert.equal(jsonToCsv('[{"n":{"x":1.0}}]', { flat: false }), 'n\r\n"{""x"":1.0}"');
   assert.equal(jsonToCsv('[1.50, "a"]'), 'value\r\n1.50\r\na');
   assert.throws(() => jsonToCsv('[{"a":01}]'), SyntaxError);
+  // Cells beyond the header are kept; empty ones at the end of a line make no column.
+  assert.deepEqual(JSON.parse(csvToJson('a,b\n1,2,3\n4,5')), [{ a: 1, b: 2, column3: 3 }, { a: 4, b: 5, column3: '' }]);
+  assert.deepEqual(JSON.parse(csvToJson('a,column3\n1,2,3,,5,')), [{ a: 1, column3: 2, column3_2: 3, column4: '', column5: 5 }]);
+  assert.deepEqual(JSON.parse(csvToJson('a,b\n1,2,,\n3')), [{ a: 1, b: 2 }, { a: 3, b: '' }]);
   // Repeated column names are all kept, without taking the name of a real column.
   assert.deepEqual(JSON.parse(csvToJson('name,phone,phone\nAsha,111,222')), [{ name: 'Asha', phone: 111, phone_2: 222 }]);
   assert.deepEqual(JSON.parse(csvToJson('a, a ,a_2,a,,column5,column5\n1,2,3,4,5,6,7')), [{ a: 1, a_3: 2, a_2: 3, a_4: 4, column5: 5, column5_2: 6, column5_3: 7 }]);
@@ -163,6 +167,26 @@ test('UUIDs, timestamps, case conversion, lorem', () => {
   assert.equal(parseTime('1735689600000').toISOString(), '2025-01-01T00:00:00.000Z');
   assert.equal(parseTime('2025-01-01T00:00:00Z').getTime(), 1735689600000);
   assert.throws(() => parseTime('not a date'), /could not be read/);
+  // Microseconds and nanoseconds, found by their size or chosen.
+  assert.equal(parseTime('1735689600123456').toISOString(), '2025-01-01T00:00:00.123Z');
+  assert.equal(parseTime('1735689600123456789').toISOString(), '2025-01-01T00:00:00.123Z');
+  assert.equal(parseTime('1735689600123000000').getTime(), 1735689600123);
+  assert.equal(parseTime('-1735689600123456').getTime(), -1735689600123);
+  assert.equal(parseTime('99999999999').getTime(), 99999999999000);
+  assert.equal(parseTime('100000000000').getTime(), 100000000000);
+  assert.equal(parseTime('99999999999999').getTime(), 99999999999999);
+  assert.equal(parseTime('5000000', 'us').getTime(), 5000);
+  assert.equal(parseTime('5000000.5', 'ns').getTime(), 5);
+  assert.equal(parseTime('1735689600.5').getTime(), 1735689600500);
+  assert.throws(() => parseTime('9'.repeat(400)), /outside the range/);
+  // A day that does not exist is an error, not the next month.
+  for (const s of ['2026-02-30', '2026-02-29', '2026-02-30T10:00:00Z', '2026/2/30', '02/30/2026', '30 Feb 2026', 'Feb 30, 2026', 'Sun, 30 Feb 2026 10:00:00 GMT', '30-Feb-2026']) {
+    assert.throws(() => parseTime(s), /^Error: February 2026 has only 28 days\.$/, s);
+  }
+  assert.throws(() => parseTime('31 April 2026'), /^Error: April 2026 has only 30 days\.$/);
+  assert.throws(() => parseTime('1900-02-29'), /only 28 days/);
+  for (const [s, iso] of [['2024-02-29', '2024-02-29T00:00:00.000Z'], ['2000-02-29', '2000-02-29T00:00:00.000Z'], ['2026-02-28T23:30:00-05:00', '2026-03-01T04:30:00.000Z'],
+    ['Tue Mar 02 2027 10:00:00 GMT+0530', '2027-03-02T04:30:00.000Z'], ['Thu, 31 Dec 2026 10:00:00 GMT', '2026-12-31T10:00:00.000Z']]) assert.equal(parseTime(s).toISOString(), iso, s);
 
   assert.deepEqual(words('parseHTTPResponse_code-value'), ['parse', 'HTTP', 'Response', 'code', 'value']);
   assert.equal(CASES.camelCase('Hello world-foo'), 'helloWorldFoo');

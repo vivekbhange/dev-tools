@@ -102,7 +102,9 @@ export function csvToJson(text, { header = true, types = true, delimiter, indent
   let data;
   if (header) {
     const [h, ...body] = rows;
-    const names = columnNames(h);
+    // Cells beyond the header get a column too. Empty ones at the end of a line do not count.
+    const width = body.reduce((w, r) => Math.max(w, r.findLastIndex((x) => x !== '') + 1), h.length);
+    const names = columnNames([...h, ...Array(width - h.length).fill('')]);
     data = body.map((r) => Object.fromEntries(names.map((n, i) => [n, conv(r[i] ?? '')])));
   } else data = rows.map((r) => r.map(conv));
   return JSON.stringify(data, null, indent);

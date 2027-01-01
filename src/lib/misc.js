@@ -77,22 +77,47 @@ export async function allHashes(bytes) {
 }
 
 // ---- timestamps ----
+const UNITS = { s: 1000, ms: 1, us: 1000n, ns: 1000000n };
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTH = `(${MONTHS.map((m) => m.slice(0, 3)).join('|')})[a-z]*\\.?`;
+const WRITTEN_DAYS = [
+  [/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/, (m) => [m[1], m[2], m[3]]], // 2026-02-30
+  [/\b(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})\b/, (m) => [m[3], m[1], m[2]]], // 02/30/2026, month first as JavaScript reads it
+  [new RegExp(`\\b(\\d{1,2})[\\s-]+${MONTH}[\\s,-]+(\\d{4})\\b`, 'i'), (m) => [m[3], m[2], m[1]]], // 30 Feb 2026
+  [new RegExp(`\\b${MONTH}\\s+(\\d{1,2})[\\s,]+(\\d{4})\\b`, 'i'), (m) => [m[3], m[1], m[2]]], // Feb 30, 2026
+];
+
+/** JavaScript reads 30 February as 2 March without a word. This throws when the day in the text does not exist. */
+function checkDay(s) {
+  for (const [re, parts] of WRITTEN_DAYS) {
+    const m = s.match(re);
+    if (!m) continue;
+    const [year, month, day] = parts(m);
+    const i = Number(month) ? month - 1 : MONTHS.findIndex((x) => x.toLowerCase().startsWith(month.toLowerCase()));
+    const days = new Date(Date.UTC(2000 + (year % 400), i + 1, 0)).getUTCDate(); // leap years repeat every 400 years
+    if (day > days) throw new Error(`${MONTHS[i]} ${year} has only ${days} days.`);
+    return;
+  }
+}
+
 /**
- * Reads "1735689600", "1735689600000", an ISO date or most date strings.
- * Numbers with 11+ digits are taken as milliseconds (unit: 'auto' | 's' | 'ms').
+ * Reads "1735689600", "1735689600000", an ISO date or most date strings. Unit: 's' | 'ms' | 'us' | 'ns' | 'auto', where
+ * numbers from 12 digits are milliseconds, from 15 digits microseconds and from 18 digits nanoseconds.
  */
 export function parseTime(input, unit = 'auto') {
   const s = String(input).trim();
   if (!s) throw new Error('Type a timestamp or a date.');
   if (/^-?\d+(\.\d+)?$/.test(s)) {
-    const n = Number(s);
-    const ms = unit === 'ms' ? n : unit === 's' ? n * 1000 : Math.abs(n) >= 1e11 ? n : n * 1000;
-    const d = new Date(ms);
+    const n = Number(s), size = Math.abs(n);
+    const per = UNITS[unit] ?? UNITS[size < 1e11 ? 's' : size < 1e14 ? 'ms' : size < 1e17 ? 'us' : 'ns'];
+    // Whole numbers for the small units: a nanosecond timestamp has more digits than a JavaScript number keeps.
+    const d = new Date(typeof per === 'bigint' ? Number(BigInt(s.split('.')[0]) / per) : n * per);
     if (isNaN(d)) throw new Error('That number is outside the range of dates.');
     return d;
   }
   const d = new Date(s);
   if (isNaN(d)) throw new Error('That date could not be read. Try a Unix timestamp or a date like 2026-12-01T09:30:00Z.');
+  checkDay(s);
   return d;
 }
 
