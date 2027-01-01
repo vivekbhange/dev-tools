@@ -53,6 +53,12 @@ test('JSON ⇄ CSV: nested objects flatten, types are inferred', () => {
   assert.deepEqual(json, [{ id: 1, name: 'Asha', active: true }, { id: 2, name: 'Ravi, K', active: false }]);
   assert.deepEqual(JSON.parse(csvToJson('a,b\n1,2', { header: false, types: false })), [['a', 'b'], ['1', '2']]);
   assert.equal(JSON.parse(csvToJson('zip\n00123')).at(0).zip, '00123', 'leading zeros stay text');
+  // JSON to CSV writes numbers as they are in the JSON, also inside lists and nested values.
+  assert.equal(jsonToCsv('[{"id":12345678901234567890,"p":1.10,"s":"1.10","n":{"x":-0.50},"l":[1.0,2],"o":[{"a":1e400,"b":"2"}],"e":null,"t":false}]'),
+    'id,p,s,n.x,l,o,e,t\r\n12345678901234567890,1.10,1.10,-0.50,1.0; 2,"[{""a"":1e400,""b"":""2""}]",,false');
+  assert.equal(jsonToCsv('[{"n":{"x":1.0}}]', { flat: false }), 'n\r\n"{""x"":1.0}"');
+  assert.equal(jsonToCsv('[1.50, "a"]'), 'value\r\n1.50\r\na');
+  assert.throws(() => jsonToCsv('[{"a":01}]'), SyntaxError);
   // Repeated column names are all kept, without taking the name of a real column.
   assert.deepEqual(JSON.parse(csvToJson('name,phone,phone\nAsha,111,222')), [{ name: 'Asha', phone: 111, phone_2: 222 }]);
   assert.deepEqual(JSON.parse(csvToJson('a, a ,a_2,a,,column5,column5\n1,2,3,4,5,6,7')), [{ a: 1, a_3: 2, a_2: 3, a_4: 4, column5: 5, column5_2: 6, column5_3: 7 }]);
@@ -109,6 +115,12 @@ test('cron: parse errors, descriptions and next runs (UTC)', () => {
   assert.equal(describeCron('0 0 1 */3 *'), 'At 00:00, on the 1st of the month, in every 3 months.');
   assert.equal(describeCron('@weekly'), 'At 00:00, on Sunday.');
   assert.equal(describeCron('0 9,17 * JAN,JUL SUN'), 'At 09:00 and 17:00, on Sunday, in January and July.');
+  // Steps start again every hour and every day, so an uneven step is described by the times it really runs at.
+  assert.equal(describeCron('*/45 * * * *'), 'At minutes 0 and 45.');
+  assert.equal(describeCron('*/7 * * * *'), 'At minutes 0, 7, 14, 21, 28, 35, 42, 49 and 56.');
+  assert.equal(describeCron('0 */5 * * *'), 'At 00:00, 05:00, 10:00, 15:00 and 20:00.');
+  assert.equal(describeCron('*/1 * * * *'), 'Every minute.');
+  assert.equal(describeCron('0 */1 * * *'), 'At the start of every hour.');
   const from = new Date('2026-12-01T10:07:00Z'); // a Tuesday
   const iso = (e, n = 3) => nextRuns(e, { from, count: n, utc: true }).map((d) => d.toISOString().slice(0, 16));
   assert.deepEqual(iso('*/15 * * * *'), ['2026-12-01T10:15', '2026-12-01T10:30', '2026-12-01T10:45']);

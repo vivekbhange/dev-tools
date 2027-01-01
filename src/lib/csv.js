@@ -1,4 +1,5 @@
 // CSV parsing and writing (RFC 4180 quoting), and JSON ⇄ CSV conversion. Pure functions.
+import { tokenize } from './json.js';
 
 /** Guesses the delimiter from the first line: comma, semicolon, tab or pipe. */
 export function detectDelimiter(text) {
@@ -52,15 +53,21 @@ export function flatten(obj, prefix = '', out = {}) {
   return out;
 }
 
+// JSON.parse would round 12345678901234567890 and turn 1.10 into 1.1. So every number travels as text between two
+// marks, characters that Unicode sets aside and that no real text contains, and the marks go when a cell is written.
+const markNumbers = (text) => tokenize(text).map((t) => (/^[-\d]/.test(t) ? `"\uFDD0${t}\uFDD1"` : t)).join('');
+const unmark = (s) => s.replace(/"\uFDD0([^\uFDD1]*)\uFDD1"/g, '$1').replace(/[\uFDD0\uFDD1]/g, '');
+
 /** JSON text (an array of objects, or one object) → CSV text. */
 export function jsonToCsv(text, { delimiter = ',', flat = true } = {}) {
-  let data = JSON.parse(text);
+  JSON.parse(text); // throws when the text is not valid JSON
+  let data = JSON.parse(markNumbers(text));
   if (!Array.isArray(data)) data = [data];
   if (!data.length) return '';
   const objs = data.map((x) => (x && typeof x === 'object' && !Array.isArray(x) ? (flat ? flatten(x) : x) : { value: x }));
   const headers = [];
   for (const o of objs) for (const k of Object.keys(o)) if (!headers.includes(k)) headers.push(k);
-  const cell = (v) => (v && typeof v === 'object' ? JSON.stringify(v) : v);
+  const cell = (v) => (v == null ? v : unmark(typeof v === 'object' ? JSON.stringify(v) : String(v)));
   return toCsv([headers, ...objs.map((o) => headers.map((h) => cell(o[h])))], delimiter);
 }
 

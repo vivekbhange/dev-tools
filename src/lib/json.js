@@ -92,7 +92,7 @@ export function explainError(text, err) {
 }
 
 /** The parts of valid JSON as they are written: strings, numbers, words and the signs { } [ ] : and , */
-function tokenize(text) {
+export function tokenize(text) {
   const out = [];
   for (let i = 0; i < text.length;) {
     const c = text[i];
